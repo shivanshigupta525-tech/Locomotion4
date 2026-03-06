@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Quest 3 Pro Hand Locomotion</title>
+    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+    <script>
+      AFRAME.registerComponent('hand-gesture-locomotion', {
+        init: function () {
+          this.rig = document.querySelector('#rig');
+          this.camera = document.querySelector('a-camera');
+          this.isFlying = false;
+          this.speed = 0.05;
+          this.flySpeed = 0.08;
+          this.lastJumpTime = 0;
+          
+          // Internal vectors to prevent GC (Garbage Collection) thrashing
+          this.direction = new THREE.Vector3();
+          this.handPos = new THREE.Vector3();
+          this.palmPos = new THREE.Vector3();
+        },
+
+        tick: function (time, delta) {
+          const leftHand = document.querySelector('#leftHand').components['hand-tracking-controls'];
+          const rightHand = document.querySelector('#rightHand').components['hand-tracking-controls'];
+
+          if (rightHand && rightHand.mesh) {
+            this.handlePointing(rightHand);
+            this.handleDoubleJump(rightHand, time);
+          }
+
+          if (leftHand && leftHand.mesh && rightHand && rightHand.mesh) {
+            this.handleFlight(leftHand, rightHand);
+          }
+        },
+
+        handlePointing: function (hand) {
+          const indexTip = hand.mesh.getJointPose('index-finger-tip');
+          const indexPhalanx = hand.mesh.getJointPose('index-finger-phalanx-proximal');
+
+          if (indexTip && indexPhalanx) {
+            // Calculate direction from base of finger to tip
+            this.direction.subVectors(indexTip.transform.position, indexPhalanx.transform.position).normalize();
+            
+            // Move the rig
+            this.rig.object3D.position.addScaledVector(this.direction, this.speed);
+          }
+        },
+
+        handleDoubleJump: function (hand, time) {
+          const thumbTip = hand.mesh.getJointPose('thumb-tip');
+          const middleTip = hand.mesh.getJointPose('middle-finger-tip');
+
+          if (thumbTip && middleTip) {
+            const distance = thumbTip.transform.position.distanceTo(middleTip.transform.position);
+            // If tips are touching (less than 2cm apart)
+            if (distance < 0.02 && (time - this.lastJumpTime > 1000)) {
+              this.rig.object3D.position.y += 3.0; // The "Double Jump" height
+              this.lastJumpTime = time;
+            }
+          }
+        },
+
+        handleFlight: function (lHand, rHand) {
+          const lFist = this.isFist(lHand);
+          const rFist = this.isFist(rHand);
+
+          if (lFist && rFist) {
+            // Move up relative to the world
+            this.rig.object3D.position.y += this.flySpeed;
+          }
+        },
+
+        isFist: function (hand) {
+          const palm = hand.mesh.getJointPose('wrist');
+          const indexTip = hand.mesh.getJointPose('index-finger-tip');
+          if (!palm || !indexTip) return false;
+          
+          // If the index tip is very close to the wrist/palm, it's a fist
+          return indexTip.transform.position.distanceTo(palm.transform.position) < 0.08;
+        }
+      });
+    </script>
+  </head>
+  <body>
+    <a-scene hand-gesture-locomotion webxr="optionalFeatures: hand-tracking">
+      <a-assets>
+        <a-mixin id="glow" material="color: #ffee00; transparent: true; opacity: 0.6; emissive: #ffff00; emissiveIntensity: 1.5"></a-mixin>
+      </a-assets>
+
+      <a-entity id="rig">
+        <a-camera id="view" position="0 1.6 0"></a-camera>
+        
+        <a-entity id="leftHand" hand-tracking-controls="hand: left; modelStyle: mesh" mixin="glow"></a-entity>
+        <a-entity id="rightHand" hand-tracking-controls="hand: right; modelStyle: mesh" mixin="glow"></a-entity>
+      </a-entity>
+
+      <a-sky color="#050505"></a-sky>
+      <a-grid material="color: #222; line-color: #444"></a-grid>
+      <a-box position="0 0.5 -5" color="yellow" wireframe="true"></a-box>
+    </a-scene>
+  </body>
+</html>
